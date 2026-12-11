@@ -1,0 +1,513 @@
+
+@page "/dynamics"
+@page "/dynamics/{StudentId:int}"
+
+@using System.Globalization
+
+@inject ApiService Api
+
+<PageTitle>Динамика — StudentBalance</PageTitle>
+
+<div class="page-header">
+    <h1>Динамика настроения</h1>
+    <p>Наблюдайте за изменениями своего состояния.</p>
+</div>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-error">@errorMessage</div>
+}
+
+@if (!StudentId.HasValue)
+{
+    <div class="card empty-state">
+        <h3>Выберите профиль студента</h3>
+
+        <p>Для просмотра динамики необходимо выбрать профиль.</p>
+
+        <a href="/" class="btn btn-primary">
+            Перейти к профилям
+        </a>
+    </div>
+}
+else if (isLoading)
+{
+    <div class="card empty-state">
+        Загрузка данных...
+    </div>
+}
+else if (student is not null)
+{
+    <div class="card profile-banner">
+        <div>
+            <h3>@student.Name</h3>
+
+            <span class="muted">
+                @student.Group · @student.Course курс
+            </span>
+        </div>
+
+        <div class="profile-actions">
+            <a href="/" class="btn btn-secondary">
+                Сменить профиль
+            </a>
+
+            <a href="@($"/diary/{StudentId}")"
+               class="btn btn-primary">
+                Перейти к дневнику
+            </a>
+        </div>
+    </div>
+
+    <div class="card filter-card">
+        <h2>Период наблюдения</h2>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>Начальная дата</label>
+
+                <input type="date"
+                       class="form-control"
+                       @bind="startDate" />
+            </div>
+
+            <div class="form-group">
+                <label>Конечная дата</label>
+
+                <input type="date"
+                       class="form-control"
+                       @bind="endDate" />
+            </div>
+        </div>
+
+        <div class="card-actions">
+            <button class="btn btn-primary"
+                    disabled="@isBusy"
+                    @onclick="ApplyFilter">
+                Применить
+            </button>
+
+            <button class="btn btn-secondary"
+                    disabled="@isBusy"
+                    @onclick="ResetFilter">
+                Сбросить
+            </button>
+        </div>
+
+        <p class="filter-description muted">
+            Отображаемый период: @GetPeriodDescription()
+        </p>
+    </div>
+
+    @if (isBusy)
+    {
+        <div class="card empty-state">
+            Обновление данных...
+        </div>
+    }
+    else if (statistics is not null)
+    {
+        <div class="statistics-grid">
+            <div class="card statistic-card">
+                <span class="statistic-label">
+                    Средняя оценка
+                </span>
+
+                <div class="statistic-value">
+                    @(statistics.AverageScore?.ToString(
+                        "0.##",
+                        CultureInfo.GetCultureInfo("ru-RU")) ?? "—")
+                </div>
+
+                <span class="muted">Из 5 баллов</span>
+            </div>
+
+            <div class="card statistic-card">
+                <span class="statistic-label">
+                    Наиболее частая оценка
+                </span>
+
+                @if (statistics.MostFrequentScores.Count == 0)
+                {
+                    <div class="statistic-value">—</div>
+                    <span class="muted">Нет данных</span>
+                }
+                else
+                {
+                    <div class="statistic-value mode-values">
+                        @foreach (var score in statistics.MostFrequentScores)
+                        {
+                            <span>@GetEmoji(score) @score</span>
+                        }
+                    </div>
+
+                    <span class="muted">
+                        @(statistics.MostFrequentScores.Count == 1
+                            ? GetMoodName(statistics.MostFrequentScores[0])
+                            : "Несколько равнозначных оценок")
+                    </span>
+                }
+            </div>
+
+            <div class="card statistic-card">
+                <span class="statistic-label">
+                    Количество записей
+                </span>
+
+                <div class="statistic-value">
+                    @statistics.EntryCount
+                </div>
+
+                <span class="muted">За выбранный период</span>
+            </div>
+        </div>
+
+        <div class="card chart-card">
+            <h2>График изменения настроения</h2>
+
+            @if (entries.Count == 0)
+            {
+                <div class="empty-state">
+                    <h3>Нет данных для построения графика</h3>
+
+                    <p>
+                        Добавьте записи в дневник
+                        или измените период наблюдения.
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="chart-wrapper">
+                    <svg viewBox="0 0 800 340"
+                         class="mood-chart"
+                         role="img"
+                         aria-label="График изменения настроения">
+
+                        @for (int score = 1; score <= 5; score++)
+                        {
+                            var y = GetY(score);
+
+                            <line x1="60"
+                                  y1="@SvgNumber(y)"
+                                  x2="760"
+                                  y2="@SvgNumber(y)"
+                                  class="chart-grid-line" />
+
+                            <g>
+                                <text x="35"
+                                      y="@SvgNumber(y + 5)"
+                                      text-anchor="middle"
+                                      class="chart-axis-label">@score</text>
+                            </g>
+                        }
+
+                        <line x1="60" y1="30"
+                              x2="60" y2="270"
+                              class="chart-axis" />
+
+                        <line x1="60" y1="270"
+                              x2="760" y2="270"
+                              class="chart-axis" />
+
+                        @if (entries.Count > 1)
+                        {
+                            <polyline points="@GetLinePoints()"
+                                      class="chart-line" />
+                        }
+
+                        @for (int i = 0; i < entries.Count; i++)
+                        {
+                            var entry = entries[i];
+                            var x = GetX(i);
+                            var y = GetY(entry.Score);
+
+                            <circle cx="@SvgNumber(x)"
+                                    cy="@SvgNumber(y)"
+                                    r="5"
+                                    class="chart-point">
+                                <title>
+                                    @entry.Date.ToString("dd.MM.yyyy"):
+                                    @entry.Score из 5
+                                </title>
+                            </circle>
+
+                            @if (ShowDateLabel(i))
+                            {
+                                <g>
+                                    <text x="@SvgNumber(x)"
+                                          y="298"
+                                          text-anchor="middle"
+                                          class="chart-axis-label">@entry.Date.ToString("dd.MM")</text>
+                                </g>
+                            }
+
+                            @if (entries.Count <= 15)
+                            {
+                                <g>
+                                    <text x="@SvgNumber(x)"
+                                          y="@SvgNumber(y - 12)"
+                                          text-anchor="middle"
+                                          class="chart-value-label">@entry.Score</text>
+                                </g>
+                            }
+                        }
+
+                        <g>
+                            <text x="410"
+                                  y="330"
+                                  text-anchor="middle"
+                                  class="chart-axis-label">Дата записи</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <div class="chart-legend">
+                    <span class="legend-dot"></span>
+                    Оценка настроения
+                </div>
+
+                <p class="chart-note muted">
+                    Точки соответствуют сохранённым записям дневника.
+                    Наведите курсор на точку для просмотра даты и оценки.
+                </p>
+            }
+        </div>
+
+        <div class="card scale-card">
+            <h3>Шкала настроения</h3>
+
+            <div class="scale-items">
+                @for (int score = 1; score <= 5; score++)
+                {
+                    <div class="scale-item">
+                        <span class="scale-emoji">
+                            @GetEmoji(score)
+                        </span>
+
+                        <span>
+                            @score — @GetMoodName(score)
+                        </span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int? StudentId { get; set; }
+
+    private StudentModel? student;
+
+    private List<MoodEntryModel> entries = new();
+
+    private MoodStatistics? statistics;
+
+    private DateOnly? startDate;
+    private DateOnly? endDate;
+
+    private DateOnly? appliedStartDate;
+    private DateOnly? appliedEndDate;
+
+    private bool isLoading;
+    private bool isBusy;
+
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        errorMessage = null;
+
+        student = null;
+        statistics = null;
+        entries = new();
+
+        startDate = null;
+        endDate = null;
+
+        appliedStartDate = null;
+        appliedEndDate = null;
+
+        if (!StudentId.HasValue)
+            return;
+
+        isLoading = true;
+
+        try
+        {
+            student = await Api.GetStudentAsync(
+                StudentId.Value);
+
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadData()
+    {
+        if (!StudentId.HasValue)
+            return;
+
+        var loadedEntries = await Api.GetMoodEntriesAsync(
+            StudentId.Value, startDate, endDate);
+
+        var loadedStatistics = await Api.GetStatisticsAsync(
+            StudentId.Value, startDate, endDate);
+
+        entries = loadedEntries
+            .OrderBy(e => e.Date)
+            .ToList();
+
+        statistics = loadedStatistics;
+
+        appliedStartDate = startDate;
+        appliedEndDate = endDate;
+    }
+
+    private async Task ApplyFilter()
+    {
+        if (isBusy)
+            return;
+
+        errorMessage = null;
+
+        if (startDate.HasValue &&
+            endDate.HasValue &&
+            startDate.Value > endDate.Value)
+        {
+            errorMessage =
+                "Начальная дата не может быть позже конечной.";
+
+            return;
+        }
+
+        isBusy = true;
+
+        try
+        {
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ResetFilter()
+    {
+        startDate = null;
+        endDate = null;
+
+        await ApplyFilter();
+    }
+
+    private string GetPeriodDescription()
+    {
+        if (appliedStartDate.HasValue &&
+            appliedEndDate.HasValue)
+        {
+            return
+                $"{appliedStartDate.Value:dd.MM.yyyy} — " +
+                $"{appliedEndDate.Value:dd.MM.yyyy}";
+        }
+
+        if (appliedStartDate.HasValue)
+            return $"с {appliedStartDate.Value:dd.MM.yyyy}";
+
+        if (appliedEndDate.HasValue)
+            return $"до {appliedEndDate.Value:dd.MM.yyyy}";
+
+        return "весь период";
+    }
+
+    private double GetX(int index)
+    {
+        if (entries.Count <= 1)
+            return 410;
+
+        var firstDate = entries[0].Date;
+        var lastDate = entries[^1].Date;
+
+        var totalDays =
+            lastDate.DayNumber - firstDate.DayNumber;
+
+        if (totalDays == 0)
+            return 410;
+
+        var elapsedDays =
+            entries[index].Date.DayNumber -
+            firstDate.DayNumber;
+
+        return 60 + 700.0 * elapsedDays / totalDays;
+    }
+
+    private static double GetY(int score)
+    {
+        return 270 - (score - 1) * 60;
+    }
+
+    private string GetLinePoints()
+    {
+        return string.Join(" ",
+            entries.Select((entry, index) =>
+                $"{SvgNumber(GetX(index))}," +
+                $"{SvgNumber(GetY(entry.Score))}"));
+    }
+
+    private bool ShowDateLabel(int index)
+    {
+        if (entries.Count <= 1)
+            return true;
+
+        if (index == 0 || index == entries.Count - 1)
+            return true;
+
+        return GetX(index) - GetX(index - 1) >= 55
+            && GetX(entries.Count - 1) - GetX(index) >= 55;
+    }
+
+    private static string SvgNumber(double value)
+    {
+        return value.ToString(
+            "0.##", CultureInfo.InvariantCulture);
+    }
+
+    private static string GetEmoji(int score)
+    {
+        return score switch
+        {
+            1 => "😞",
+            2 => "🙁",
+            3 => "😐",
+            4 => "🙂",
+            5 => "😄",
+            _ => "—"
+        };
+    }
+
+    private static string GetMoodName(int score)
+    {
+        return score switch
+        {
+            1 => "Очень плохое",
+            2 => "Плохое",
+            3 => "Нейтральное",
+            4 => "Хорошее",
+            5 => "Отличное",
+            _ => "Не определено"
+        };
+    }
+}

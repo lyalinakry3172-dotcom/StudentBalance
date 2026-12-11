@@ -1,0 +1,417 @@
+﻿@page "/"
+
+@inject ApiService Api
+@inject NavigationManager Navigation
+
+<PageTitle>Студенты — StudentBalance</PageTitle>
+
+<div class="page-header">
+    <h1>Профили студентов</h1>
+    <p>Выберите профиль для работы с дневником настроения.</p>
+</div>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-error">@errorMessage</div>
+}
+
+@if (!string.IsNullOrEmpty(successMessage))
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+<div class="page-actions">
+    <button class="btn btn-primary"
+            disabled="@isBusy"
+            @onclick="OpenCreateForm">
+        + Добавить студента
+    </button>
+
+    <span class="muted">
+        Всего студентов: @students.Count
+    </span>
+</div>
+
+@if (showForm)
+{
+    <div class="card student-form">
+        <h2>
+            @(editingId.HasValue
+                ? "Редактирование профиля"
+                : "Добавление студента")
+        </h2>
+
+        <EditForm Model="@form"
+                  OnValidSubmit="SaveStudent"
+                  FormName="StudentForm">
+
+            <DataAnnotationsValidator />
+
+            <div class="form-group">
+                <label>Имя студента</label>
+
+                <InputText class="form-control"
+                           @bind-Value="form.Name"
+                           placeholder="Введите имя студента" />
+
+                <ValidationMessage For="@(() => form.Name)" />
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Учебная группа</label>
+
+                    <InputText class="form-control"
+                               @bind-Value="form.Group"
+                               placeholder="Например, ИСТ-311" />
+
+                    <ValidationMessage For="@(() => form.Group)" />
+                </div>
+
+                <div class="form-group">
+                    <label>Курс обучения</label>
+
+                    <InputSelect class="form-control"
+                                 @bind-Value="form.Course">
+                        <option value="1">1 курс</option>
+                        <option value="2">2 курс</option>
+                        <option value="3">3 курс</option>
+                        <option value="4">4 курс</option>
+                    </InputSelect>
+
+                    <ValidationMessage For="@(() => form.Course)" />
+                </div>
+            </div>
+
+            <div class="card-actions">
+                <button type="submit"
+                        class="btn btn-primary"
+                        disabled="@isBusy">
+                    Сохранить
+                </button>
+
+                <button type="button"
+                        class="btn btn-secondary"
+                        disabled="@isBusy"
+                        @onclick="ClosePanels">
+                    Отмена
+                </button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@if (selectedStudent is not null)
+{
+    <div class="card">
+        <h2>Информация о студенте</h2>
+
+        <p><strong>Имя:</strong> @selectedStudent.Name</p>
+        <p><strong>Группа:</strong> @selectedStudent.Group</p>
+        <p><strong>Курс:</strong> @selectedStudent.Course</p>
+        <p>
+            <strong>Дата создания профиля:</strong>
+            @selectedStudent.CreatedAt.ToString("dd.MM.yyyy")
+        </p>
+
+        <button class="btn btn-secondary"
+                @onclick="ClosePanels">
+            Закрыть
+        </button>
+    </div>
+}
+
+@if (studentToDelete is not null)
+{
+    <div class="card delete-panel">
+        <h2>Удаление профиля</h2>
+
+        <p>
+            Вы действительно хотите удалить профиль
+            <strong>@studentToDelete.Name</strong>?
+        </p>
+
+        <p class="muted">
+            Все связанные записи дневника настроения
+            также будут удалены. Отменить это действие нельзя.
+        </p>
+
+        <div class="card-actions">
+            <button class="btn btn-danger"
+                    disabled="@isBusy"
+                    @onclick="DeleteStudent">
+                Подтвердить удаление
+            </button>
+
+            <button class="btn btn-secondary"
+                    disabled="@isBusy"
+                    @onclick="ClosePanels">
+                Отмена
+            </button>
+        </div>
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="card empty-state">
+        Загрузка профилей...
+    </div>
+}
+else if (students.Count == 0)
+{
+    <div class="card empty-state">
+        <h3>Профилей пока нет</h3>
+        <p>Добавьте первого студента для начала работы.</p>
+    </div>
+}
+else
+{
+    <div class="card-grid">
+        @foreach (var student in students)
+        {
+            <div class="card student-card" @key="student.Id">
+                <div class="student-heading">
+                    <div class="student-avatar">
+                        @GetInitials(student.Name)
+                    </div>
+
+                    <div>
+                        <h3>@student.Name</h3>
+
+                        <span class="muted">
+                            @student.Group · @student.Course курс
+                        </span>
+                    </div>
+                </div>
+
+                <button class="btn btn-primary select-profile"
+                        disabled="@isBusy"
+                        @onclick="() => SelectProfile(student.Id)">
+                    Выбрать профиль
+                </button>
+
+                <div class="card-actions">
+                    <button class="btn btn-secondary"
+                            disabled="@isBusy"
+                            @onclick="() => ViewStudent(student.Id)">
+                        Подробнее
+                    </button>
+
+                    <button class="btn btn-secondary"
+                            disabled="@isBusy"
+                            @onclick="() => OpenEditForm(student.Id)">
+                        Изменить
+                    </button>
+
+                    <button class="btn btn-danger"
+                            disabled="@isBusy"
+                            @onclick="() => ConfirmDelete(student)">
+                        Удалить
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private List<StudentModel> students = new();
+
+    private StudentForm form = new();
+
+    private StudentModel? selectedStudent;
+    private StudentModel? studentToDelete;
+
+    private int? editingId;
+
+    private bool showForm;
+    private bool isLoading = true;
+    private bool isBusy;
+
+    private string? errorMessage;
+    private string? successMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadStudents();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadStudents()
+    {
+        students = await Api.GetStudentsAsync();
+    }
+
+    private void OpenCreateForm()
+    {
+        ClosePanels();
+        ClearMessages();
+
+        form = new StudentForm();
+        editingId = null;
+        showForm = true;
+    }
+
+    private async Task OpenEditForm(int id)
+    {
+        ClosePanels();
+        ClearMessages();
+
+        isBusy = true;
+
+        try
+        {
+            var student = await Api.GetStudentAsync(id);
+
+            form = new StudentForm
+            {
+                Name = student.Name,
+                Group = student.Group,
+                Course = student.Course
+            };
+
+            editingId = id;
+            showForm = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task SaveStudent()
+    {
+        if (isBusy)
+            return;
+
+        ClearMessages();
+        isBusy = true;
+
+        try
+        {
+            if (editingId.HasValue)
+            {
+                await Api.UpdateStudentAsync(
+                    editingId.Value, form);
+
+                successMessage = "Профиль успешно обновлён.";
+            }
+            else
+            {
+                await Api.CreateStudentAsync(form);
+
+                successMessage = "Студент успешно добавлен.";
+            }
+
+            ClosePanels();
+            await LoadStudents();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ViewStudent(int id)
+    {
+        ClosePanels();
+        ClearMessages();
+
+        isBusy = true;
+
+        try
+        {
+            selectedStudent = await Api.GetStudentAsync(id);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void ConfirmDelete(StudentModel student)
+    {
+        ClosePanels();
+        ClearMessages();
+
+        studentToDelete = student;
+    }
+
+    private async Task DeleteStudent()
+    {
+        if (studentToDelete is null || isBusy)
+            return;
+
+        ClearMessages();
+        isBusy = true;
+
+        try
+        {
+            await Api.DeleteStudentAsync(studentToDelete.Id);
+
+            successMessage = "Профиль успешно удалён.";
+
+            ClosePanels();
+            await LoadStudents();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void SelectProfile(int id)
+    {
+        Navigation.NavigateTo($"/diary/{id}");
+    }
+
+    private void ClosePanels()
+    {
+        showForm = false;
+        editingId = null;
+        selectedStudent = null;
+        studentToDelete = null;
+    }
+
+    private void ClearMessages()
+    {
+        errorMessage = null;
+        successMessage = null;
+    }
+
+    private static string GetInitials(string name)
+    {
+        return string.Concat(
+            name.Split(' ',
+                StringSplitOptions.RemoveEmptyEntries)
+                .Take(2)
+                .Select(word => char.ToUpper(word[0])));
+    }
+}

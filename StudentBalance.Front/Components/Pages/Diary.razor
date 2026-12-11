@@ -1,0 +1,522 @@
+@page "/diary"
+@page "/diary/{StudentId:int}"
+
+@inject ApiService Api
+
+<PageTitle>Дневник — StudentBalance</PageTitle>
+
+<div class="page-header">
+    <h1>Дневник настроения</h1>
+    <p>Отмечайте своё настроение и сохраняйте наблюдения.</p>
+</div>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-error">@errorMessage</div>
+}
+
+@if (!string.IsNullOrEmpty(successMessage))
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+@if (!StudentId.HasValue)
+{
+    <div class="card empty-state">
+        <h3>Выберите профиль студента</h3>
+
+        <p>Для работы с дневником необходимо выбрать профиль.</p>
+
+        <a href="/" class="btn btn-primary">
+            Перейти к профилям
+        </a>
+    </div>
+}
+else if (isLoading)
+{
+    <div class="card empty-state">
+        Загрузка дневника...
+    </div>
+}
+else if (student is not null)
+{
+    <div class="card profile-banner">
+        <div>
+            <h3>@student.Name</h3>
+
+            <span class="muted">
+                @student.Group · @student.Course курс
+            </span>
+        </div>
+
+        <div class="profile-actions">
+            <a href="/" class="btn btn-secondary">
+                Сменить профиль
+            </a>
+
+            <a href="@($"/dynamics/{StudentId}")"
+               class="btn btn-primary">
+                Динамика настроения ↗
+            </a>
+        </div>
+    </div>
+
+    <div class="card diary-form">
+        <h2>
+            @(editingId.HasValue
+                ? "Редактирование записи"
+                : "Как вы себя сегодня чувствуете?")
+        </h2>
+
+        <EditForm Model="@form"
+                  OnValidSubmit="SaveEntry"
+                  FormName="MoodEntryForm">
+
+            <DataAnnotationsValidator />
+
+            <div class="form-group">
+                <label>Дата записи</label>
+
+                <InputDate class="form-control date-input"
+                           @bind-Value="form.Date"
+                           max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+
+                <ValidationMessage For="@(() => form.Date)" />
+            </div>
+
+            <div class="form-group">
+                <label>Оценка настроения</label>
+
+                <div class="mood-picker">
+                    @for (int i = 1; i <= 5; i++)
+                    {
+                        var score = i;
+
+                        <button type="button"
+                                class="@GetMoodButtonClass(score)"
+                                disabled="@isBusy"
+                                aria-pressed="@(form.Score == score ? "true" : "false")"
+                                @onclick="() => form.Score = score">
+
+                            <span class="mood-emoji">
+                                @GetEmoji(score)
+                            </span>
+
+                            <span class="mood-score">
+                                @score
+                            </span>
+
+                            <span class="mood-label">
+                                @GetMoodName(score)
+                            </span>
+                        </button>
+                    }
+                </div>
+
+                <ValidationMessage For="@(() => form.Score)" />
+            </div>
+
+            <div class="form-group">
+                <label>Комментарий (необязательно)</label>
+
+                <InputTextArea class="form-control"
+                               @bind-Value="form.Comment"
+                               placeholder="Расскажите, как прошёл ваш день..." />
+            </div>
+
+            <div class="card-actions">
+                <button type="submit"
+                        class="btn btn-primary"
+                        disabled="@isBusy">
+
+                    @(editingId.HasValue
+                        ? "Сохранить изменения"
+                        : "Сохранить запись")
+                </button>
+
+                @if (editingId.HasValue)
+                {
+                    <button type="button"
+                            class="btn btn-secondary"
+                            disabled="@isBusy"
+                            @onclick="ResetForm">
+                        Отмена
+                    </button>
+                }
+            </div>
+        </EditForm>
+    </div>
+
+    @if (selectedEntry is not null)
+    {
+        <div class="card">
+            <h2>Информация о записи</h2>
+
+            <p>
+                <strong>Дата:</strong>
+                @selectedEntry.Date.ToString("dd.MM.yyyy")
+            </p>
+
+            <p>
+                <strong>Настроение:</strong>
+                @GetEmoji(selectedEntry.Score)
+                @GetMoodName(selectedEntry.Score)
+                (@selectedEntry.Score из 5)
+            </p>
+
+            <p class="entry-comment">
+                <strong>Комментарий:</strong>
+                @(selectedEntry.Comment ?? "Комментарий отсутствует.")
+            </p>
+
+            <button class="btn btn-secondary"
+                    @onclick="() => selectedEntry = null">
+                Закрыть
+            </button>
+        </div>
+    }
+
+    @if (entryToDelete is not null)
+    {
+        <div class="card delete-panel">
+            <h2>Удаление записи</h2>
+
+            <p>
+                Вы действительно хотите удалить запись
+                от @entryToDelete.Date.ToString("dd.MM.yyyy")?
+            </p>
+
+            <p class="muted">
+                Отменить это действие нельзя.
+            </p>
+
+            <div class="card-actions">
+                <button class="btn btn-danger"
+                        disabled="@isBusy"
+                        @onclick="DeleteEntry">
+                    Подтвердить удаление
+                </button>
+
+                <button class="btn btn-secondary"
+                        disabled="@isBusy"
+                        @onclick="() => entryToDelete = null">
+                    Отмена
+                </button>
+            </div>
+        </div>
+    }
+
+    <div class="history-heading">
+        <h2>История настроения</h2>
+
+        <span class="muted">
+            Всего записей: @entries.Count
+        </span>
+    </div>
+
+    @if (entries.Count == 0)
+    {
+        <div class="card empty-state">
+            <h3>В дневнике пока нет записей</h3>
+
+            <p>Добавьте первую запись о своём настроении.</p>
+        </div>
+    }
+    else
+    {
+        @foreach (var entry in entries.OrderByDescending(e => e.Date))
+        {
+            <div class="card mood-entry" @key="entry.Id">
+
+                <div class="entry-heading">
+                    <div class="entry-emoji">
+                        @GetEmoji(entry.Score)
+                    </div>
+
+                    <div class="entry-info">
+                        <h3>@entry.Date.ToString("dd.MM.yyyy")</h3>
+
+                        <span class="muted">
+                            @GetMoodName(entry.Score)
+                            · @entry.Score из 5
+                        </span>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(entry.Comment))
+                {
+                    <p class="entry-comment">@entry.Comment</p>
+                }
+                else
+                {
+                    <p class="muted">Комментарий отсутствует.</p>
+                }
+
+                <div class="card-actions">
+                    <button class="btn btn-secondary"
+                            disabled="@isBusy"
+                            @onclick="() => ViewEntry(entry.Id)">
+                        Подробнее
+                    </button>
+
+                    <button class="btn btn-secondary"
+                            disabled="@isBusy"
+                            @onclick="() => EditEntry(entry.Id)">
+                        Изменить
+                    </button>
+
+                    <button class="btn btn-danger"
+                            disabled="@isBusy"
+                            @onclick="() => ConfirmDelete(entry)">
+                        Удалить
+                    </button>
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    [Parameter]
+    public int? StudentId { get; set; }
+
+    private StudentModel? student;
+
+    private List<MoodEntryModel> entries = new();
+
+    private MoodEntryForm form = new();
+
+    private MoodEntryModel? selectedEntry;
+    private MoodEntryModel? entryToDelete;
+
+    private int? editingId;
+
+    private bool isLoading;
+    private bool isBusy;
+
+    private string? errorMessage;
+    private string? successMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        ClearMessages();
+        ResetForm();
+
+        student = null;
+        entries = new();
+
+        if (!StudentId.HasValue)
+            return;
+
+        isLoading = true;
+
+        try
+        {
+            student = await Api.GetStudentAsync(
+                StudentId.Value);
+
+            await LoadEntries();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadEntries()
+    {
+        if (StudentId.HasValue)
+        {
+            entries = await Api.GetMoodEntriesAsync(
+                StudentId.Value);
+        }
+    }
+
+    private async Task SaveEntry()
+    {
+        if (!StudentId.HasValue || isBusy)
+            return;
+
+        ClearMessages();
+        isBusy = true;
+
+        try
+        {
+            if (editingId.HasValue)
+            {
+                await Api.UpdateMoodEntryAsync(
+                    editingId.Value, form);
+
+                successMessage = "Запись успешно обновлена.";
+            }
+            else
+            {
+                await Api.CreateMoodEntryAsync(
+                    StudentId.Value, form);
+
+                successMessage = "Запись успешно сохранена.";
+            }
+
+            ResetForm();
+            await LoadEntries();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ViewEntry(int id)
+    {
+        ClearMessages();
+
+        selectedEntry = null;
+        entryToDelete = null;
+
+        isBusy = true;
+
+        try
+        {
+            selectedEntry = await Api.GetMoodEntryAsync(id);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task EditEntry(int id)
+    {
+        ClearMessages();
+
+        selectedEntry = null;
+        entryToDelete = null;
+
+        isBusy = true;
+
+        try
+        {
+            var entry = await Api.GetMoodEntryAsync(id);
+
+            form = new MoodEntryForm
+            {
+                Date = entry.Date,
+                Score = entry.Score,
+                Comment = entry.Comment
+            };
+
+            editingId = id;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void ConfirmDelete(MoodEntryModel entry)
+    {
+        ClearMessages();
+
+        selectedEntry = null;
+        entryToDelete = entry;
+    }
+
+    private async Task DeleteEntry()
+    {
+        if (entryToDelete is null || isBusy)
+            return;
+
+        ClearMessages();
+        isBusy = true;
+
+        try
+        {
+            var id = entryToDelete.Id;
+
+            await Api.DeleteMoodEntryAsync(id);
+
+            if (editingId == id)
+            {
+                ResetForm();
+            }
+
+            entryToDelete = null;
+
+            successMessage = "Запись успешно удалена.";
+
+            await LoadEntries();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void ResetForm()
+    {
+        form = new MoodEntryForm();
+
+        editingId = null;
+        selectedEntry = null;
+        entryToDelete = null;
+    }
+
+    private void ClearMessages()
+    {
+        errorMessage = null;
+        successMessage = null;
+    }
+
+    private string GetMoodButtonClass(int score)
+    {
+        return form.Score == score
+            ? "mood-option selected"
+            : "mood-option";
+    }
+
+    private static string GetEmoji(int score)
+    {
+        return score switch
+        {
+            1 => "😞",
+            2 => "🙁",
+            3 => "😐",
+            4 => "🙂",
+            5 => "😄",
+            _ => "—"
+        };
+    }
+
+    private static string GetMoodName(int score)
+    {
+        return score switch
+        {
+            1 => "Очень плохое",
+            2 => "Плохое",
+            3 => "Нейтральное",
+            4 => "Хорошее",
+            5 => "Отличное",
+            _ => "Не определено"
+        };
+    }
+}

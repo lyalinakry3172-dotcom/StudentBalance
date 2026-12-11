@@ -1,0 +1,229 @@
+@host = http://localhost:5122
+@studentId = 1
+@entryId = 1
+@secondEntryId = 2
+@temporaryStudentId = 2
+@temporaryEntryId = 6
+
+### 01. Получение списка студентов
+GET {{host}}/api/students
+
+### 02. Создание студента
+POST {{host}}/api/students
+Content-Type: application/json
+
+{
+    "name": "Анна Иванова",
+    "group": "ИСТ-311",
+    "course": 3
+}
+
+### 03. Получение студента по ID
+GET {{host}}/api/students/{{studentId}}
+
+### 04. Редактирование профиля студента
+PUT {{host}}/api/students/{{studentId}}
+Content-Type: application/json
+
+{
+    "name": "Анна Иванова",
+    "group": "ИСТ-411",
+    "course": 4
+}
+
+### 05. Создание студента с некорректным курсом
+POST {{host}}/api/students
+Content-Type: application/json
+
+{
+    "name": "Тестовый студент",
+    "group": "ИСТ-311",
+    "course": 7
+}
+
+### 06. Получение пустого дневника
+GET {{host}}/api/moodentries/student/{{studentId}}
+
+### 07. Получение статистики пустого дневника
+GET {{host}}/api/moodentries/student/{{studentId}}/statistics
+
+### 08. Добавление первой записи
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-01",
+    "score": 3,
+    "comment": "Обычный учебный день."
+}
+
+### 09. Добавление второй записи
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-02",
+    "score": 4,
+    "comment": "Успешно выполнила задания."
+}
+
+### 10. Добавление третьей записи
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-03",
+    "score": 4,
+    "comment": "Продуктивный день."
+}
+
+### 11. Добавление четвертой записи
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-04",
+    "score": 2,
+    "comment": "Устала после учебы."
+}
+
+### 12. Добавление пятой записи без комментария
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-05",
+    "score": 5
+}
+
+### 13. Получение истории дневника
+GET {{host}}/api/moodentries/student/{{studentId}}
+
+### 14. Получение отдельной записи
+GET {{host}}/api/moodentries/{{entryId}}
+
+### 15. Получение записей за выбранный период
+GET {{host}}/api/moodentries/student/{{studentId}}?startDate=2026-12-02&endDate=2026-12-04
+
+### 16. Получение общей статистики
+GET {{host}}/api/moodentries/student/{{studentId}}/statistics
+
+### 17. Получение статистики за выбранный период
+GET {{host}}/api/moodentries/student/{{studentId}}/statistics?startDate=2026-12-02&endDate=2026-12-04
+
+### 18. Добавление дублирующей записи
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-01",
+    "score": 5,
+    "comment": "Проверка дублирования."
+}
+
+### 19. Добавление записи с некорректной оценкой
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-06",
+    "score": 8
+}
+
+### 20. Добавление записи с будущей датой
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "date": "2099-01-01",
+    "score": 4
+}
+
+### 21. Добавление записи несуществующему студенту
+POST {{host}}/api/moodentries?studentId=999
+Content-Type: application/json
+
+{
+    "date": "2026-12-06",
+    "score": 4
+}
+
+### 22. Добавление записи без даты
+POST {{host}}/api/moodentries?studentId={{studentId}}
+Content-Type: application/json
+
+{
+    "score": 4
+}
+
+### 23. Редактирование записи без изменения даты
+PUT {{host}}/api/moodentries/{{entryId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-01",
+    "score": 4,
+    "comment": "Обновленный комментарий."
+}
+
+### 24. Проверка измененной записи
+GET {{host}}/api/moodentries/{{entryId}}
+
+### 25. Редактирование с дублированием даты
+PUT {{host}}/api/moodentries/{{entryId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-02",
+    "score": 4
+}
+
+### 26. Запрос с некорректным периодом
+GET {{host}}/api/moodentries/student/{{studentId}}?startDate=2026-12-05&endDate=2026-12-01
+
+### 27. Удаление записи настроения
+DELETE {{host}}/api/moodentries/{{secondEntryId}}
+
+### 28. Проверка удаления записи
+GET {{host}}/api/moodentries/{{secondEntryId}}
+
+### 29. Получение обновленной статистики
+GET {{host}}/api/moodentries/student/{{studentId}}/statistics
+
+### 30. Создание временного студента
+POST {{host}}/api/students
+Content-Type: application/json
+
+{
+    "name": "Тестовый студент",
+    "group": "ИСТ-211",
+    "course": 2
+}
+
+### 31. Добавление записи временному студенту
+POST {{host}}/api/moodentries?studentId={{temporaryStudentId}}
+Content-Type: application/json
+
+{
+    "date": "2026-12-01",
+    "score": 3,
+    "comment": "Проверка каскадного удаления."
+}
+
+### 32. Проверка записей временного студента
+GET {{host}}/api/moodentries/student/{{temporaryStudentId}}
+
+### 33. Удаление временного студента
+DELETE {{host}}/api/students/{{temporaryStudentId}}
+
+### 34. Проверка удаления студента
+GET {{host}}/api/students/{{temporaryStudentId}}
+
+### 35. Проверка каскадного удаления записи
+GET {{host}}/api/moodentries/{{temporaryEntryId}}
+
+### 36. Итоговый список студентов
+GET {{host}}/api/students
+
+### 37. Итоговое содержимое дневника
+GET {{host}}/api/moodentries/student/{{studentId}}

@@ -1,0 +1,106 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+
+@inject NavigationManager Navigation
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-icon">♡</span>
+            <span>StudentBalance</span>
+        </a>
+
+        <div class="brand-description">
+            Дневник психологического благополучия
+        </div>
+
+        <div class="nav-caption">НАВИГАЦИЯ</div>
+
+        <nav class="navigation">
+            <NavLink href="/" Match="NavLinkMatch.All">
+                <span>♙</span>
+                Студенты
+            </NavLink>
+
+            <NavLink href="@DiaryUrl">
+                <span>▤</span>
+                Дневник настроения
+            </NavLink>
+
+            <NavLink href="@DynamicsUrl">
+                <span>↗</span>
+                Динамика настроения
+            </NavLink>
+        </nav>
+
+        <div class="sidebar-footer">
+            StudentBalance © 2026
+            <small>Учебный проект</small>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Произошла непредвиденная ошибка.
+    <a href="" class="reload">Обновить страницу</a>
+    <a class="dismiss">×</a>
+</div>
+
+@code {
+    private int? activeStudentId;
+
+    private string DiaryUrl =>
+        activeStudentId.HasValue
+            ? $"/diary/{activeStudentId.Value}"
+            : "/diary";
+
+    private string DynamicsUrl =>
+        activeStudentId.HasValue
+            ? $"/dynamics/{activeStudentId.Value}"
+            : "/dynamics";
+
+    protected override void OnInitialized()
+    {
+        UpdateActiveProfile();
+
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void UpdateActiveProfile()
+    {
+        var path = new Uri(Navigation.Uri).AbsolutePath;
+
+        var parts = path.Split(
+            '/', StringSplitOptions.RemoveEmptyEntries);
+
+        activeStudentId = null;
+
+        if (parts.Length == 2 &&
+            (parts[0] == "diary" || parts[0] == "dynamics") &&
+            int.TryParse(parts[1], out var id) &&
+            id > 0)
+        {
+            activeStudentId = id;
+        }
+    }
+
+    private void OnLocationChanged(
+        object? sender,
+        Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _ = InvokeAsync(() =>
+        {
+            UpdateActiveProfile();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}
